@@ -1,0 +1,22 @@
+# --- local ---
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# --- secrets: never commit ---
+.env
+
+# --- regenerable scratch ---
+data/audios/
+data/videos/
+data/index/*.joblib.tmp
+logs/*.log
+
+# The transcripts (data/jsons/) and the built index (data/index/embeddings.joblib,
+# ~5 MB) ARE committed so the app runs with no ingest step. Rebuild the index with
+# `python scripts/rebuild_index.py` if you change the embedding model.
+
+# benchmark artifacts (regenerate with scripts/evaluate.py)
+data/eval_*.json
+data/eval_*.log

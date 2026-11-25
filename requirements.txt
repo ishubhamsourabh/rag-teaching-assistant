@@ -1,0 +1,13 @@
+flask==3.1.3
+flask-cors==6.0.1
+python-dotenv==1.2.1
+requests==2.34.0
+numpy==2.5.5
+pandas==3.1.1
+scikit-learn==1.9.1
+joblib==1.5.3
+
+# Optional — only needed to rebuild the index from raw video (see src/ingest/).
+# Heavy: pulls PyTorch (~2.4 GB CUDA build on Windows). The shipped
+# data/index/embeddings.joblib means you do NOT need this to run the app.
+# openai-whisper==20250625

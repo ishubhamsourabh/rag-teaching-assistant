@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RAG Teaching Assistant</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b8cff'/%3E%3Ctext x='16' y='22' font-family='system-ui,sans-serif' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3ERAG%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <header class="brand">
+      <div class="brand-mark">RAG</div>
+      <div>
+        <h1>Teaching Assistant</h1>
+        <p class="sub">Sigma Web Development · 18 lectures</p>
+      </div>
+    </header>
+
+    <label class="search-wrap">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="video-filter" type="search" placeholder="Filter lectures…" autocomplete="off" />
+    </label>
+
+    <nav id="video-list" class="video-list" aria-label="Lectures">
+      <div class="loading">Loading lectures…</div>
+    </nav>
+
+    <footer class="side-foot">
+      <div id="health" class="health">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="health-text">checking…</span>
+      </div>
+    </footer>
+  </aside>
+
+  <main class="main">
+    <section class="player-pane">
+      <div class="player-shell">
+        <video id="player" controls playsinline preload="metadata"></video>
+        <div id="player-empty" class="player-empty">
+          <div class="empty-icon">▶</div>
+          <h2>Pick a lecture</h2>
+          <p>Ask a question and the assistant will jump the player to the exact moment.</p>
+        </div>
+      </div>
+      <div class="player-meta">
+        <div>
+          <h2 id="now-title">No lecture selected</h2>
+          <p id="now-sub" class="muted">Retrieved timestamps jump straight to the source.</p>
+        </div>
+        <div id="now-time" class="time-badge" hidden>0:00</div>
+      </div>
+    </section>
+
+    <section class="chat-pane">
+      <div class="chat-head">
+        <div>
+          <h2>Ask the course</h2>
+          <p class="muted">Grounded in the lecture transcripts only</p>
+        </div>
+        <button id="clear-chat" class="ghost-btn" type="button" title="Clear conversation">Clear</button>
+      </div>
+
+      <div id="messages" class="messages" role="log" aria-live="polite">
+        <div class="msg assistant welcome">
+          <div class="bubble">
+            <p>Hi — I'm the assistant for this web development course. I search all 18 lecture
+            transcripts and answer with the video and timestamp where the topic is taught.</p>
+            <p class="muted">Try: <em>“How do I make a form?”</em> or <em>“What is the CSS box model?”</em></p>
+          </div>
+        </div>
+      </div>
+
+      <form id="ask-form" class="composer" autocomplete="off">
+        <textarea id="question" rows="1" placeholder="Ask about anything taught in the lectures…"
+                  maxlength="1000" aria-label="Your question"></textarea>
+        <button id="send" type="submit" aria-label="Send question">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+    </section>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
