@@ -316,11 +316,19 @@ async function refreshHealth() {
   try {
     const res = await fetch('/health');
     const h = await res.json();
-    const ok = h.embeddings_ready && h.llm_configured;
+    // The engine decides what "healthy" means: a dense deployment needs Ollama, a
+    // lexical one has no external dependency at all.
+    const dense = h.retrieval_engine === 'dense';
+    const ok = h.llm_configured && (!dense || h.embeddings_ready);
     els.health.className = `health ${ok ? 'ok' : 'degraded'}`;
-    els.healthText.textContent = ok
-      ? `${h.index_chunks.toLocaleString()} chunks · ${h.llm_model.split('/').pop()}`
-      : !h.embeddings_ready ? 'Ollama / bge-m3 offline' : 'LLM key missing';
+    const engine = h.retrieval_engine === 'lexical' ? 'tf-idf' : 'bge-m3';
+    const p = h.retrieval_precision_at_1 != null
+      ? `${(h.retrieval_precision_at_1 * 100).toFixed(1)}% p@1`
+      : '';
+    els.healthText.textContent = !ok
+      ? (h.llm_configured ? 'Ollama / bge-m3 offline' : 'LLM key missing')
+      : `${h.index_chunks.toLocaleString()} chunks · ${engine} · ${p}`;
+    els.health.title = `${h.retrieval_engine} engine${h.serverless ? ' (serverless)' : ''}`;
   } catch {
     els.health.className = 'health degraded';
     els.healthText.textContent = 'server unreachable';

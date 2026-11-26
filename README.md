@@ -3,6 +3,9 @@
 Ask a question about the *Sigma Web Development* course; get a grounded answer plus the
 exact lecture and timestamp where it is taught, with the player jumping to that moment.
 
+**[Live demo](https://rag-teaching-assistant-steel.vercel.app)** — runs the lexical engine
+(no Ollama on serverless, so precision@1 is 80.8% there vs 88.5% on a machine with Ollama).
+
 **Retrieval-augmented generation over 18 lecture transcripts (4.2 hours, 8,196 Whisper
 segments). No answer comes from the LLM's own knowledge — only from retrieved transcript
 windows, and off-syllabus questions are refused.**
