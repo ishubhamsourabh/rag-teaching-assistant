@@ -14,7 +14,6 @@ Prints recall@4, precision@1, MRR for each. Nothing is shipped until measured.
 from __future__ import annotations
 
 import json
-import math
 import re
 import sys
 from pathlib import Path
@@ -37,7 +36,6 @@ def merge_windows(segments: list[dict], window: float, stride: float) -> list[di
     out: list[dict] = []
     if not segments:
         return out
-    start = float(segments[0]["start"])
     end_all = float(segments[-1]["end"])
     t = 0.0
     while t < end_all:
@@ -68,7 +66,6 @@ def build_matrix(jsons_dir: Path, window: float, stride: float):
         if not segs:
             continue
         number = str(payload.get("number") or segs[0].get("number", ""))
-        title = str(payload.get("title") or segs[0].get("title", ""))
         for w in merge_windows(segs, window, stride):
             texts.append(w["text"])
             meta.append({"video": int(number), "start": w["start"], "end": w["end"]})
@@ -161,6 +158,7 @@ def main() -> int:
 
     # ---- C: multi-query RRF on the better index (cheap: reuse one LLM call) ----
     print("\nC. multi-query RRF — generating paraphrases …", flush=True)
+    results_rrf: dict[str, dict] = {}
     para_qvecs = []
     for q in questions:
         variants = [q] + paraphrases(q)
@@ -174,18 +172,21 @@ def main() -> int:
             per_variant = [rank_videos(s, meta) for s in variants @ mat.T]
             ranked.append((rrf(per_variant), gold[i]))
         score_block(f"RRF over {len(para_qvecs[0])} variants [{label}]", ranked)
-        if label == "30s/15":
-            ranked_c = ranked
+        results_rrf[label] = summarize(f"RRF 30s/{label.split('/')[-1]}", ranked)
 
     # ---- summary ----
     print("\n" + "=" * 62)
     results = {
-        "A_baseline": summarize("A baseline 30s/30", ranked_a),
-        "B_overlap": summarize("B overlap 30s/15", ranked_b),
-        "C_rrf_best": summarize("C RRF", ranked_c),
+        "A_baseline_single_query": summarize("A baseline 30s/30", ranked_a),
+        "B_overlap_single_query": summarize("B overlap 30s/15", ranked_b),
+        "C_rrf_30s30": results_rrf["30s/30"],
+        "D_rrf_30s15": results_rrf["30s/15"],
     }
+    for name, r in results.items():
+        print(f"  {name:<26} P@1 {r['p@1']:6.1%}  recall@{K} {r['recall']:6.1%}  MRR {r['mrr']:.3f}")
+
     winner = max(results.values(), key=lambda r: (r["p@1"], r["recall"], r["mrr"]))
-    print(f"  WINNER: {winner['name']}  P@1 {winner['p@1']:.1%}  MRR {winner['mrr']:.3f}")
+    print(f"\n  WINNER: {winner['name']}  P@1 {winner['p@1']:.1%}  MRR {winner['mrr']:.3f}")
 
     out = ROOT / "data" / "experiment_retrieval.json"
     out.write_text(json.dumps(results, indent=2), encoding="utf-8")

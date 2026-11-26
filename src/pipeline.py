@@ -1,12 +1,43 @@
-"""Retrieval pipeline: question -> gate -> vector -> hits -> answer + citations."""
+"""Retrieval pipeline: question -> route/expand -> multi-query retrieve -> answer -> verify."""
 from __future__ import annotations
 
 import time
 
 from . import rag, verify
 from .config import settings
-from .index import get_index
-from .llm import ServiceError, embed_query
+from .index import Chunk, get_index
+from .llm import ServiceError, embed_texts
+from .router import route
+
+# RRF damping constant, from the original Cormack et al. formulation. Insensitive
+# across 10-100 for result sets this small; not worth tuning.
+RRF_K = 60
+
+
+def fuse(rankings: list[list[tuple[Chunk, float]]], limit: int | None = None) -> list[tuple[Chunk, float]]:
+    """Reciprocal Rank Fusion over several per-query result lists.
+
+    RRF combines by *rank*, not by score, which is what makes it work across paraphrases:
+    each rewrite produces cosines on its own scale, and averaging those directly lets one
+    confident-but-wrong query dominate. Ranks are comparable; raw cosines are not.
+
+    The reported score stays the dense cosine from whichever query ranked the chunk
+    highest, so the number in the UI still means "similarity", not "fused points".
+    """
+    fused: dict[int, float] = {}
+    best_score: dict[int, float] = {}
+    by_id: dict[int, Chunk] = {}
+
+    for ranking in rankings:
+        for rank, (chunk, score) in enumerate(ranking, 1):
+            fused[chunk.chunk_id] = fused.get(chunk.chunk_id, 0.0) + 1.0 / (RRF_K + rank)
+            best_score[chunk.chunk_id] = max(best_score.get(chunk.chunk_id, -1.0), score)
+            by_id[chunk.chunk_id] = chunk
+
+    ordered = sorted(fused.items(), key=lambda kv: -kv[1])
+    if limit is not None:
+        ordered = ordered[:limit]
+    return [(by_id[cid], best_score[cid]) for cid, _ in ordered]
 
 
 def answer_question(question: str, history: list[dict] | None = None) -> dict:
@@ -35,28 +66,37 @@ def answer_question(question: str, history: list[dict] | None = None) -> dict:
         return {
             "answer": rag.refusal(),
             "results": [],
+            "verification": {"status": "NO_CITATION", "supported": 0, "total": 0,
+                             "citations": []},
             "grounded": False,
             "reason": reason,
+            "expanded": [],
             "top_score": round(top_score, 4),
             "timings": timings,
             "query": question,
         }
 
-    # 1. Scope check. Vector scores alone cannot tell "how do I write a table"
-    #    from "write me a quicksort"; a one-word classifier can.
+    # 1. Scope + vocabulary bridging in one call. Cosine scores cannot tell
+    #    "how do I write a table" from "write me a quicksort"; a classifier can. And the
+    #    instructor says "h1"/"anchor text" where learners say "heading"/"link", so the
+    #    same call rewrites the question into lecture vocabulary.
     t0 = time.perf_counter()
-    on_topic = rag.is_on_topic(question)
-    timings["gate_ms"] = int((time.perf_counter() - t0) * 1000)
-    if not on_topic:
+    decision = route(question)
+    timings["router_ms"] = int((time.perf_counter() - t0) * 1000)
+    if not decision.on_topic:
         return reject("off_topic")
 
-    # 2. Embed + retrieve.
+    # 2. Embed every rewrite, retrieve per rewrite, fuse by rank.
+    queries = decision.queries or [question]
     t1 = time.perf_counter()
-    query_vector = embed_query(question)
+    vectors = embed_texts(queries)
     timings["embed_ms"] = int((time.perf_counter() - t1) * 1000)
 
     t2 = time.perf_counter()
-    hits = index.search(query_vector, settings.top_k)
+    # Each rewrite contributes top_k candidates; fuse, then keep only top_k overall.
+    # Without the cap the union of four lists leaks ~12 citations into the response.
+    hits = fuse([index.search(vector, settings.top_k) for vector in vectors],
+                limit=settings.top_k)
     timings["retrieve_ms"] = int((time.perf_counter() - t2) * 1000)
 
     top_score = hits[0][1] if hits else 0.0
@@ -86,10 +126,11 @@ def answer_question(question: str, history: list[dict] | None = None) -> dict:
         "verification": verify.verify(answer, context_chunks),
         "grounded": True,
         "reason": "ok",
+        "expanded": queries[1:],
         "top_score": round(top_score, 4),
         "timings": timings,
         "query": question,
     }
 
 
-__all__ = ["answer_question", "ServiceError"]
+__all__ = ["answer_question", "ServiceError", "fuse"]

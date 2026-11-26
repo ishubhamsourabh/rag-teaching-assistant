@@ -177,3 +177,44 @@ the badge; hovering shows the per-citation verdict.
 It is deliberately deterministic — regex plus set comparison, no model call, sub-millisecond.
 A judge that asks another LLM "is this citation right?" inherits exactly the unreliability it
 is meant to catch.
+
+## 7. Multi-query retrieval with rank fusion
+
+The two remaining retrieval misses were a vocabulary gap: the instructor says "h1" and
+"anchor text", learners type "heading tags" and "link to another page". Measured three
+approaches on the same 26 questions (`scripts/experiment_retrieval.py`):
+
+| approach | precision@1 | recall@4 | MRR |
+|---|---|---|---|
+| single query, 30 s / stride 30 | 84.6% | 96.2% | 0.894 |
+| single query, 30 s / stride 15 (50% overlap) | 80.8% | 96.2% | 0.865 |
+| **3 LLM rewrites + RRF, 30 s / stride 30** | **92.3%** | **100%** | **0.962** |
+| 3 LLM rewrites + RRF, 30 s / stride 15 | 84.6% | 100% | 0.910 |
+
+The rewrites are worth **+7.7 points of precision@1** on the current index, and the two
+effects do not stack — fusion over overlapping windows scores the same as no fusion at all.
+That is the second time overlap has cost accuracy, so it is settled: stride stays 30.
+
+Overlapping windows lose, which is worth stating plainly: 50% more vectors for a worse
+result, because neighbouring windows become near-duplicates and split the ranking. The
+rewrites win because they attack the actual problem — the words, not the boundaries.
+
+**Fusion is by rank, not score.** Each paraphrase produces cosines on its own scale;
+averaging those lets one confident-but-wrong rewrite dominate. RRF adds `1/(60 + rank)`
+across lists, which is scale-free. The score shown in the UI stays the dense cosine from
+whichever rewrite ranked the chunk highest, so the number still means "similarity".
+
+The rewrites come free: they are emitted by the **same call** that decides scope. The
+round-trip replaces the old one-word gate rather than adding to it.
+
+### Honest limitation: fusion can split the vote
+
+For "how do I create a link to another page" the four queries disagree — the original
+prefers lecture 2 (0.595 vs 0.558) while two rewrites prefer lecture 4. RRF splits the
+vote and lecture 2 still leads. Measured per-query, 2 of 4 rewrites retrieve the correct
+lecture; RRF's damping (k=60) is not aggressive enough to override a confident original.
+
+Lowering `RRF_K` would let strong rewrites dominate, at the cost of the stability k=60
+buys everywhere else. That trade is untested, so it is left alone. The correct fix is a
+cross-encoder reranker over the fused top-20, which resolves disagreements by reading the
+passages instead of counting votes.

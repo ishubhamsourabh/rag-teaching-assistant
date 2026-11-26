@@ -207,6 +207,9 @@ def main() -> int:
             "retrieved_videos": deduped,
             "top_video": deduped[0] if deduped else None,
             "citation_hit": bool(deduped and deduped[0] in gold),
+            "verification_status": (result.get("verification") or {}).get("status"),
+            "verification_supported": (result.get("verification") or {}).get("supported"),
+            "verification_total": (result.get("verification") or {}).get("total"),
             "recall_at_k": bool(set(deduped[:k]) & gold),
             "precision_at_k": (len([v for v in deduped[:k] if v in gold]) / max(len(deduped[:k]), 1)),
             "mrr": (1.0 / (next(i2 for i2, v in enumerate(deduped, 1) if v in gold))
@@ -291,6 +294,22 @@ def main() -> int:
             "false_refusal_rate": round(false_refusals / n, 4) if n else 0.0,
             "fact_coverage": round(statistics.mean(r["fact_coverage"] for r in ok_rows), 4),
         },
+        # Deterministic: did the answer's self-reported citations survive a check
+        # against the passages actually retrieved? Independent of any judge.
+        "citation_verification": {
+            "supported_rate": round(
+                sum(1 for r in answered if r.get("verification_status") == "SUPPORTED")
+                / len(answered), 4) if answered else 0.0,
+            "unverified_rate": round(
+                sum(1 for r in answered if r.get("verification_status") == "UNVERIFIED")
+                / len(answered), 4) if answered else 0.0,
+            "partial_rate": round(
+                sum(1 for r in answered if r.get("verification_status") == "PARTIAL")
+                / len(answered), 4) if answered else 0.0,
+            "no_citation_rate": round(
+                sum(1 for r in answered if r.get("verification_status") == "NO_CITATION")
+                / len(answered), 4) if answered else 0.0,
+        },
         "scope_gate": {
             # 2x2 over both labelled sets (positive = "should answer")
             "on_topic_answered": len(answered),          # true positive
@@ -321,7 +340,7 @@ def main() -> int:
                     sum(1 for r in scored if r["correctness"] == 2) / len(scored), 4),
             }
 
-    for stage in ("gate_ms", "embed_ms", "retrieve_ms", "generate_ms"):
+    for stage in ("router_ms", "gate_ms", "embed_ms", "retrieve_ms", "generate_ms"):
         vals = [r["timings"].get(stage, 0) for r in answered]
         if vals:
             metrics.setdefault("latency_ms", {})[stage] = {

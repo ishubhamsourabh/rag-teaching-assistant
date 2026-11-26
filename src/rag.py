@@ -14,7 +14,8 @@ SYSTEM_PROMPT = (
     "If the excerpts genuinely do not cover the question, say so in one sentence and name the "
     "closest lecture that does. Never answer from outside knowledge. "
     "Keep answers tight: 2-5 sentences or a short list, then point the learner to the exact "
-    "video and timestamp."
+    "video and timestamp. Only cite timestamps that appear in the excerpts you were given; "
+    "never estimate or round a timestamp into one you were not shown."
 )
 
 GATE_PROMPT = (

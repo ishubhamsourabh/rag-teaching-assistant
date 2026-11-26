@@ -82,11 +82,12 @@ def embeddings_ready() -> bool:
 # --------------------------------------------------------------------------- #
 # Chat completion (OpenAI-compatible)
 # --------------------------------------------------------------------------- #
-def chat(messages: list[dict], *, temperature: float = 0.2, max_tokens: int | None = None) -> str:
+def chat(messages: list[dict], *, temperature: float = 0.2, max_tokens: int | None = None,
+         model: str | None = None) -> str:
     if not settings.llm_api_key:
         raise ServiceError("llm", "LLM_API_KEY is missing from .env")
     payload = {
-        "model": settings.llm_model,
+        "model": model or settings.llm_model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens or settings.llm_max_tokens,

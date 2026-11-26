@@ -352,6 +352,31 @@ button { font: inherit; cursor: pointer; }
   color: #5c6678;
 }
 
+/* query expansion trace */
+.expanded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 9px;
+  font-size: 10.5px;
+}
+.expanded .elabel {
+  color: #5c6678;
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 2px;
+}
+.expanded .eq {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--mono);
+}
+
 /* citation verification badge */
 .verify {
   display: inline-flex;

@@ -185,7 +185,15 @@ function addAssistant(payload) {
     </button>`).join('');
 
   const t = payload.timings || {};
+  const expanded = (payload.expanded || []);
+  const expandRow = expanded.length
+    ? `<div class="expanded" title="The question was rewritten into lecture vocabulary before searching">
+         <span class="elabel">searched as</span>
+         ${expanded.map((q) => `<span class="eq">${escapeHtml(q)}</span>`).join('')}
+       </div>`
+    : '';
   const timing = [
+    t.router_ms != null ? `route ${t.router_ms}ms` : '',
     t.embed_ms != null ? `embed ${t.embed_ms}ms` : '',
     t.retrieve_ms != null ? `search ${t.retrieve_ms}ms` : '',
     t.generate_ms != null ? `llm ${t.generate_ms}ms` : '',
@@ -196,6 +204,7 @@ function addAssistant(payload) {
     <div class="bubble">
       ${formatMarkdown(payload.answer || '')}
       ${cites ? `<div class="cites">${cites}</div>` : ''}
+      ${expandRow}
       ${verifyBadge(payload.verification)}
       ${timing ? `<div class="meta-line"><span>${timing}</span></div>` : ''}
     </div>`;

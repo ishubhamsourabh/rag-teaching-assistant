@@ -14,21 +14,33 @@ windows, and off-syllabus questions are refused.**
 ```
 question
    │
-   ├─ 1. relevance gate ────────── off-syllabus? → refuse, no retrieval
+   ├─ 1. route + rewrite (one LLM call) ── off-syllabus? → refuse, no retrieval
+   │                                        else: 3 rewrites in instructor vocabulary
    │
-   ├─ 2. embed question (bge-m3, local Ollama)
+   ├─ 2. embed all 4 variants (bge-m3, local Ollama)
    │
-   ├─ 3. cosine search over 536 transcript windows
+   ├─ 3. cosine search over 536 transcript windows, per variant
    │
-   ├─ 4. similarity floor + contiguous window expansion
+   ├─ 4. Reciprocal Rank Fusion + similarity floor + window expansion
    │
-   └─ 5. grounded answer + citations (video, start, end, score)
+   ├─ 5. grounded answer with citations (video, start, end, score)
+   │
+   └─ 6. citation verification ── does each cited timestamp actually exist
+                                   in a retrieved window?
 ```
 
 Split-screen UI: lecture list and video player on one side, chat on the other. Every
 citation is a button — clicking it seeks the player to that timestamp.
 
 ![Split-screen chat and video UI with cited timestamps](docs/screenshot.png)
+
+### Three things this does that most RAG demos don't
+
+| | |
+|---|---|
+| **Refuses out-of-scope questions** | 12/12 off-topic questions rejected by a classifier, because cosine similarity cannot separate "how do I write a table" from "write me a quicksort" (both score ~0.62). |
+| **Bridges lecture vocabulary** | The instructor says "h1" and "anchor text"; learners type "heading tags" and "links". Queries are rewritten into teaching vocabulary and fused by rank — worth +7.7 points of precision@1. |
+| **Verifies its own citations** | Every `Video N, m:ss` in an answer is checked against the passages actually retrieved. Correct answers can still cite the wrong lecture; this makes that visible instead of invisible. |
 
 ## Quick start
 
@@ -58,16 +70,17 @@ app. You do **not** need Whisper, PyTorch, or the source videos.
 |---|---|---|
 | `LLM_BASE_URL` | `https://api.commandcode.ai/provider/v1` | any OpenAI-compatible `/chat/completions` endpoint |
 | `LLM_MODEL` | `deepseek/deepseek-v4.1-flash` | model id for answer generation |
+| `ROUTER_MODEL` | `deepseek/deepseek-v4.1-flash-fast` | model for scope + rewrite. A fast variant does this structured job just as well and halves its latency (~5.8s → ~2.9s); generation keeps the stronger model |
 | `LLM_API_KEY` | — | **required**; `/ask` returns 503 without it |
 | `LLM_MAX_TOKENS` | `900` | answer budget. Reasoning models need ≥400 even for one word |
 | `EMBED_BASE_URL` | `http://localhost:11434` | Ollama endpoint |
 | `EMBED_MODEL` | `bge-m3` | 1024-dim; must match the index |
 | `EMBED_BATCH` | `32` | texts per embed call |
-| `TOP_K` | `4` | retrieved citations per answer |
-| `MIN_SIMILARITY` | `0.55` | cosine floor; below this a turn is treated as no-match |
+| `TOP_K` | `4` | retrieved citations per answer (also the RRF cap) |
+| `MIN_SIMILARITY` | `0.42` | cosine floor; below this a turn is treated as no-match |
 | `CONTEXT_WINDOW_S` | `20` | ±seconds of transcript pulled around each hit |
 | `MAX_CONTEXT_CHARS` | `7000` | cap on prompt context |
-| `RELEVANCE_GATE` | `1` | set `0` to disable the off-topic classifier |
+| `RELEVANCE_GATE` | `1` | set `0` to disable scope checking and query rewriting (falls back to single-query dense retrieval) |
 | `HOST` / `PORT` | `127.0.0.1` / `5000` | bind address |
 
 ## API
@@ -129,9 +142,10 @@ python scripts/smoke_test.py       # 9 live end-to-end questions, 6 on-topic + 3
 All exit non-zero on failure, so they work in CI.
 
 **Measured accuracy** (26 on-topic + 12 off-topic labelled questions, LLM-judged):
-correctness **2.00/2**, faithfulness **1.85/2**, recall@4 **92.3%**, precision@1 **84.6%**,
-off-topic refusal **12/12**, latency p50 **9.1s**. Full breakdown, per-question failure
-analysis, and what the benchmark does *not* measure: [`docs/EVALUATION.md`](docs/EVALUATION.md).
+correctness **1.92/2**, faithfulness **1.96/2**, precision@1 **88.5%**, recall@4 **92.3%**,
+off-topic refusal **12/12**, citations verified **100%**, latency p50 **18.9s**.
+Full breakdown, the single-query vs multi-query trade-off, and what the benchmark does
+*not* measure: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ## Layout
 
@@ -142,8 +156,10 @@ src/
   config.py             .env -> frozen Settings dataclass
   llm.py                Ollama embed client + OpenAI-compatible chat client
   index.py              VectorIndex: load, normalise, search, window expansion
-  rag.py                relevance gate, prompt construction, refusal text
-  pipeline.py           the full turn: gate -> embed -> retrieve -> answer
+  router.py             scope decision + query rewrites in one model call
+  rag.py                prompt construction, refusal text
+  verify.py             citation audit: parses Video/timestamp, checks vs retrieved
+  pipeline.py           the full turn: route -> embed -> retrieve -> fuse -> answer -> verify
   ingest/
     video_to_mp3.py     ffmpeg extraction
     transcribe.py       Whisper -> timestamped JSON
@@ -151,7 +167,7 @@ src/
 web/                    templates + static (no build step, no framework)
 data/jsons/             18 transcripts (checked in — the readable source of truth)
 data/index/             embeddings.joblib (regenerable)
-scripts/                rebuild_index, evaluate, eval_retrieval, smoke_test
+scripts/                rebuild_index, evaluate, eval_retrieval, smoke_test, experiment_retrieval
 docs/DESIGN.md          why the pipeline is shaped this way
 docs/EVALUATION.md      measured accuracy, per-question failure analysis
 ```

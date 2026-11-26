@@ -39,6 +39,10 @@ class Settings:
     llm_api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
     llm_timeout: int = field(default_factory=lambda: _int("LLM_TIMEOUT", 120))
     llm_max_tokens: int = field(default_factory=lambda: _int("LLM_MAX_TOKENS", 900))
+    # The router only classifies and rewrites — a short, structured job that a fast
+    # variant does just as well. Generation is where quality matters. Measured:
+    # the fast variant halves router latency (~5.8s -> ~3.0s) with valid JSON.
+    router_model: str = field(default_factory=lambda: os.getenv("ROUTER_MODEL", ""))
 
     # embeddings (ollama)
     embed_base_url: str = field(default_factory=lambda: os.getenv("EMBED_BASE_URL", "http://localhost:11434").rstrip("/"))

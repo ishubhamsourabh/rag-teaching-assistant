@@ -22,24 +22,52 @@ Index: **536 windows over 18 lectures** (4.2 h), bge-m3 embeddings, top_k=4.
 
 ## Headline
 
-| dimension | metric | result |
-|---|---|---|
-| **Retrieval** | recall@4 | **92.3%** (24/26) |
-| | precision@1 (right lecture first) | **84.6%** (22/26) |
-| | MRR | **0.885** |
-| | nDCG@4 | **0.882** |
-| **Answers** | correctness (LLM judge, 0–2) | **2.00 / 2** — every answer scored perfect |
-| | faithfulness (LLM judge, 0–2) | **1.85 / 2** (84.6% scored a clean 2) |
-| | key-fact coverage | **98.1%** |
-| | answered rate | **100%** (no false refusals) |
-| **Scope control** | off-topic correctly refused | **12/12 — 100%** |
-| | specificity / sensitivity / accuracy | **1.00 / 1.00 / 1.00** |
-| **Latency** | p50 end-to-end | **9.1 s** |
-| | p95 end-to-end | **15.1 s** |
+| dimension | metric | single-query | **multi-query (shipped)** |
+|---|---|---|---|
+| **Retrieval** | recall@4 | 92.3% | **92.3%** |
+| | precision@1 (right lecture first) | 84.6% | **88.5%** |
+| | MRR | 0.885 | **0.904** |
+| | nDCG@4 | 0.882 | **0.894** |
+| **Answers** | correctness (LLM judge, 0–2) | 2.00 | **1.92** |
+| | faithfulness (LLM judge, 0–2) | 1.85 | **1.96** |
+| | fact coverage | 98.1% | 98.1% |
+| **Scope** | off-topic correctly refused | 12/12 | **12/12** |
+| | false refusals (on-topic rejected) | 0/26 | **1/26** |
+| | accuracy | 1.00 | **0.974** |
+| **Citations** | verified against retrieved passages | — | **100%** (26/26) |
+| **Latency** | p50 | **9.1 s** | 18.9 s |
+| | p95 | 15.1 s | 29.2 s |
 
-Every one of the 26 on-topic questions was answered correctly (correctness plateau at 2.0),
-and all 12 off-topic questions were refused. The limiting factor is **retrieval, not
-generation** — when the right passage is retrieved the answer is reliable.
+The shipped system retrieves better and cites more faithfully, and costs ~2× latency plus
+one false refusal. That is the honest trade, stated as a trade rather than a win.
+
+### Where the latency went, and what was done about it
+
+| stage | single-query p50 | first multi-query build | after fix |
+|---|---|---|---|
+| scope + rewrite | 2,174 ms | 6,748 ms | **2,870 ms** |
+| embed 4 variants | 2,225 ms | 2,307 ms | 2,307 ms |
+| search + fuse | 0 ms | 1 ms | 1 ms |
+| answer generation | 4,711 ms | 8,548 ms | 8,548 ms |
+
+The rewrite call tripled because asking a reasoning model for JSON made it think for
+thousands of tokens first. Two fixes: cap the budget at 400 tokens (1200 was buying
+reasoning, not output) and route on a faster model variant — classification and short
+rewrites do not need the strongest model, generation does. Router latency dropped 58%.
+
+Generation rose because fused retrieval returns four *distinct* lectures instead of four
+windows from one lecture, so the prompt carries more context to read. That cost is inherent
+to the improvement and was not chased down.
+
+### Second defect found: a false refusal
+
+The first multi-query build rejected **"how do I install VS Code"** as out of scope, because
+the router's topic list enumerated HTML/CSS but not tooling. Fixed by naming setup and tool
+questions explicitly in the prompt and instructing it to prefer `true` when unsure. A wrong
+refusal is worse than a wrong answer — the user gets nothing and no explanation.
+
+Correctness dipping 2.00 → 1.92 and one refusal returning are both one-question effects at
+n=26; treat the ranking metrics (which moved on 3+ questions) as the reliable signal.
 
 ---
 
