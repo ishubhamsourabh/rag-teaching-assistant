@@ -203,6 +203,16 @@ button { font: inherit; cursor: pointer; }
   background: #000;
   display: block;
 }
+/* YouTube embed mode: same slot, shown instead of <video> */
+.player-shell iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+  display: none;
+}
+.player-shell.mode-embed video { display: none; }
+.player-shell.mode-embed iframe { display: block; }
 .player-empty {
   position: absolute;
   inset: 0;

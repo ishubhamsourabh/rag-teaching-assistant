@@ -5,8 +5,9 @@ import time
 
 from . import rag, verify
 from .config import settings
+from .engines import get_engine
 from .index import Chunk, get_index
-from .llm import ServiceError, embed_texts
+from .llm import ServiceError
 from .router import route
 
 # RRF damping constant, from the original Cormack et al. formulation. Insensitive
@@ -89,18 +90,22 @@ def answer_question(question: str, history: list[dict] | None = None) -> dict:
     # 2. Embed every rewrite, retrieve per rewrite, fuse by rank.
     queries = decision.queries or [question]
     t1 = time.perf_counter()
-    vectors = embed_texts(queries)
+    engine = get_engine()
+    rankings = engine.search_many(queries, settings.top_k)
     timings["embed_ms"] = int((time.perf_counter() - t1) * 1000)
 
     t2 = time.perf_counter()
     # Each rewrite contributes top_k candidates; fuse, then keep only top_k overall.
     # Without the cap the union of four lists leaks ~12 citations into the response.
-    hits = fuse([index.search(vector, settings.top_k) for vector in vectors],
-                limit=settings.top_k)
+    hits = fuse(rankings, limit=settings.top_k)
     timings["retrieve_ms"] = int((time.perf_counter() - t2) * 1000)
 
     top_score = hits[0][1] if hits else 0.0
-    relevant = [(c, s) for c, s in hits if s >= settings.min_similarity]
+    # The similarity floor is engine-specific: bge-m3 cosines and TF-IDF cosines live
+    # on different scales, so a single global threshold would either reject every real
+    # question under lexical or accept everything under dense.
+    floor = engine.min_similarity if engine.min_similarity is not None else settings.min_similarity
+    relevant = [(c, s) for c, s in hits if s >= floor]
     if not relevant:
         return reject("no_match", top_score)
 

@@ -13,7 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-REQUIRED = ["flask", "flask_cors", "dotenv", "requests", "numpy", "pandas", "sklearn", "joblib"]
+REQUIRED = ["flask", "flask_cors", "dotenv", "requests", "numpy"]
+OPTIONAL = ["pandas", "joblib", "sklearn"]  # only for the dense engine's joblib index
 
 
 def check_dependencies() -> bool:

@@ -18,6 +18,7 @@ import joblib
 import numpy as np
 
 from .config import settings
+from .sources import source_for
 
 _TITLE_NOISE = re.compile(r"\s*Sigma\s+Web\s+Development\s+Course.*$", re.IGNORECASE)
 _MP4 = re.compile(r"\.mp4$", re.IGNORECASE)
@@ -40,6 +41,7 @@ class Chunk:
     text: str
 
     def as_ref(self) -> dict:
+        source = source_for(self.video, self.start)
         return {
             "video": self.video,
             "title": self.title,
@@ -48,7 +50,10 @@ class Chunk:
             "end": int(self.end),
             "start_hms": hms(self.start),
             "end_hms": hms(self.end),
-            "video_url": f"/video/{self.video}.mp4",
+            # Playable source resolved per citation, so the player never has to
+            # guess whether it should stream a local file or embed YouTube.
+            "video_url": source.get("src") or source.get("embed_url") or "",
+            "source": source,
         }
 
 
@@ -111,6 +116,7 @@ class VectorIndex:
     def videos(self) -> list[dict]:
         out = []
         for vid, group in sorted(self._by_video.items(), key=lambda kv: kv[0]):
+            source = source_for(vid)
             out.append(
                 {
                     "video": vid,
@@ -118,7 +124,8 @@ class VectorIndex:
                     "chunks": len(group),
                     "duration": hms(group[-1].end),
                     "duration_s": int(group[-1].end),
-                    "video_url": f"/video/{vid}.mp4",
+                    "video_url": source.get("src") or source.get("embed_url") or "",
+                    "source_mode": source["mode"],
                 }
             )
         return out

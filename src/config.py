@@ -43,6 +43,9 @@ class Settings:
     # variant does just as well. Generation is where quality matters. Measured:
     # the fast variant halves router latency (~5.8s -> ~3.0s) with valid JSON.
     router_model: str = field(default_factory=lambda: os.getenv("ROUTER_MODEL", ""))
+    # Serverless functions are killed at ~10-60s. Detect rather than discover at runtime.
+    serverless: bool = field(default_factory=lambda: bool(
+        os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or os.getenv("NETLIFY")))
 
     # embeddings (ollama)
     embed_base_url: str = field(default_factory=lambda: os.getenv("EMBED_BASE_URL", "http://localhost:11434").rstrip("/"))
@@ -52,10 +55,12 @@ class Settings:
 
     # retrieval
     top_k: int = field(default_factory=lambda: _int("TOP_K", 4))
-    min_similarity: float = field(default_factory=lambda: _float("MIN_SIMILARITY", 0.55))
+    min_similarity: float = field(default_factory=lambda: _float("MIN_SIMILARITY", 0.42))
     context_window_s: float = field(default_factory=lambda: _float("CONTEXT_WINDOW_S", 20.0))
     max_context_chars: int = field(default_factory=lambda: _int("MAX_CONTEXT_CHARS", 7000))
     relevance_gate: bool = field(default_factory=lambda: os.getenv("RELEVANCE_GATE", "1") not in {"0", "false", "False"})
+    # auto | dense | lexical. auto prefers bge-m3 and degrades to TF-IDF when no Ollama.
+    retrieval_engine: str = field(default_factory=lambda: os.getenv("RETRIEVAL_ENGINE", "auto"))
 
     # server
     host: str = field(default_factory=lambda: os.getenv("HOST", "127.0.0.1"))

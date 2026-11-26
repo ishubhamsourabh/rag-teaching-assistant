@@ -1,0 +1,25 @@
+# NEVER upload secrets. vercel deploy packages the whole directory; without this the
+# local .env (with the real LLM key) is bundled into the function.
+.env
+.env.local
+.env.vercel
+!.env.example
+!.env.vercel.example
+
+# Large or irrelevant artifacts
+data/videos/
+data/audios/
+data/index/embeddings.joblib
+data/index/*.tmp
+data/eval_*.json
+data/eval_*.log
+docs/screenshot.png
+
+# Local tooling
+.venv/
+__pycache__/
+*.py[cod]
+.vercel/
+uv.lock
+Makefile
+scripts/experiment_retrieval.py

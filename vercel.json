@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/index.py",
+      "use": "@vercel/python",
+      "config": {
+        "includeFiles": [
+          "src/**",
+          "web/**",
+          "data/index/tfidf.npz",
+          "data/index/vocab.json",
+          "data/index/stopwords.json",
+          "data/index/corpus.json",
+          "requirements.txt"
+        ]
+      }
+    }
+  ],
+  "routes": [
+    { "src": "/static/(.*)", "dest": "/api/index.py" },
+    { "src": "/(.*)", "dest": "/api/index.py" }
+  ]
+}

@@ -83,7 +83,7 @@ def embeddings_ready() -> bool:
 # Chat completion (OpenAI-compatible)
 # --------------------------------------------------------------------------- #
 def chat(messages: list[dict], *, temperature: float = 0.2, max_tokens: int | None = None,
-         model: str | None = None) -> str:
+         model: str | None = None, timeout: int | None = None) -> str:
     if not settings.llm_api_key:
         raise ServiceError("llm", "LLM_API_KEY is missing from .env")
     payload = {
@@ -92,6 +92,11 @@ def chat(messages: list[dict], *, temperature: float = 0.2, max_tokens: int | No
         "temperature": temperature,
         "max_tokens": max_tokens or settings.llm_max_tokens,
     }
+    # Serverless has a hard wall (Vercel ~10-60s per request). Fail with a readable
+    # error well inside it rather than being killed with FUNCTION_INVOCATION_FAILED.
+    budget = timeout or (
+        min(settings.llm_timeout, 25) if settings.serverless else settings.llm_timeout
+    )
     try:
         resp = requests.post(
             f"{settings.llm_base_url}/chat/completions",
@@ -100,7 +105,7 @@ def chat(messages: list[dict], *, temperature: float = 0.2, max_tokens: int | No
                 "Content-Type": "application/json",
             },
             json=payload,
-            timeout=settings.llm_timeout,
+            timeout=budget,
         )
     except requests.RequestException as exc:
         raise ServiceError("llm", f"cannot reach {settings.llm_base_url} ({exc})") from exc

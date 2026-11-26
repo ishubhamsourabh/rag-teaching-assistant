@@ -1,0 +1,12 @@
+# Dev/ingest requirements — everything the serverless bundle must NOT carry.
+# Install with:  .venv/Scripts/python.exe -m pip install -r requirements-dev.txt
+-r requirements.txt
+
+pandas==3.1.1
+scikit-learn==1.9.1
+joblib==1.5.3
+yt-dlp==2026.11.23
+pyflakes==4.1.0
+
+# Only for rebuilding transcripts from raw video (pulls PyTorch, several GB):
+# openai-whisper==20250625

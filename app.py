@@ -10,9 +10,11 @@ from flask import Flask, jsonify, render_template, request, send_from_directory 
 from flask_cors import CORS  # noqa: E402
 
 from src.config import settings  # noqa: E402
+from src.engines import get_engine  # noqa: E402
 from src.index import get_index  # noqa: E402
 from src.llm import ServiceError, embeddings_ready  # noqa: E402
 from src.pipeline import answer_question  # noqa: E402
+from src.sources import source_for  # noqa: E402
 
 MAX_QUESTION = 1000
 
@@ -66,6 +68,15 @@ def create_app() -> Flask:
         idx = get_index()
         return jsonify({"videos": idx.videos(), "chunks": idx.size})
 
+    @app.get("/api/source/<int:video>")
+    def source(video: int):
+        """Resolve a playable URL for a lecture, cued to a timestamp."""
+        try:
+            start = float(request.args.get("start", 0))
+        except ValueError:
+            start = 0.0
+        return jsonify(source_for(video, start))
+
     @app.get("/health")
     def health():
         idx = get_index()
@@ -76,6 +87,7 @@ def create_app() -> Flask:
                 "index_loaded_at": idx.loaded_at,
                 "embeddings_model": settings.embed_model,
                 "embeddings_ready": embeddings_ready(),
+                "retrieval_engine": get_engine().name,
                 "llm_model": settings.llm_model,
                 "llm_configured": bool(settings.llm_api_key),
             }

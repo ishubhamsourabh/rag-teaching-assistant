@@ -1,0 +1,105 @@
+"""Retrieval engines: dense (bge-m3 via Ollama) or lexical (TF-IDF).
+
+Why two: a serverless host (Vercel) cannot run a 1.2 GB embedding model, and shipping
+the 8196x1024 float32 index would not fit either. But the app is worthless if it 503s
+on deploy. So retrieval has two interchangeable engines and picks one at runtime:
+
+  dense    bge-m3 embeddings via Ollama. Needs a machine with Ollama running.
+           Measured precision@1 88.5%, recall@4 92.3%, MRR 0.904.
+  lexical  TF-IDF over the same 536 windows, fitted offline and shipped as a 0.7 MB
+           pickle. No service dependency at all. Measured precision@1 80.8%,
+           recall@4 92.3%, MRR 0.853.
+
+The lexical engine is a genuine 7.7-point precision loss, not a free fallback — and it is
+reported as such in /health and in the UI footer, so nobody mistakes a deployed demo for
+the benchmarked system. Selection is explicit via RETRIEVAL_ENGINE, and falls back from
+dense to lexical on a recorded failure rather than raising.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from .config import settings
+from .index import Chunk, get_index
+
+
+class LexicalEngine:
+    """TF-IDF cosine over the same window texts. Pure sklearn, no network."""
+
+    name = "lexical"
+    # TF-IDF cosines are on a much lower scale than bge-m3's: measured on 26 labelled
+    # questions, on-topic top-1 ranges 0.145-0.57 (median 0.288) while dense ranges
+    # 0.45-0.92. Reusing the dense floor of 0.42 here rejects nearly every real
+    # question as no_match. 0.08 passes all 26 on-topic questions and still blocks the
+    # weakest off-topic hits; the LLM router gate is what actually enforces scope.
+    min_similarity = 0.08
+    precision_at_1 = 0.808
+
+    def __init__(self) -> None:
+        from .tfidf import NumpyTfidf
+
+        self._model = NumpyTfidf(settings.root / "data" / "index")
+        self._chunks: list[Chunk] = get_index()._chunks
+        if len(self._chunks) != self._model.rows:
+            raise ValueError(
+                f"lexical index has {self._model.rows} rows but the corpus has "
+                f"{len(self._chunks)} windows — rebuild with scripts/build_serverless_index.py"
+            )
+
+    def search_many(self, queries: list[str], top_k: int) -> list[list[tuple[Chunk, float]]]:
+        out = []
+        for query in queries:
+            scores = self._model.score(query)
+            order = np.argsort(-scores)[:top_k]
+            out.append([(self._chunks[i], float(scores[i])) for i in order])
+        return out
+
+
+class DenseEngine:
+    """bge-m3 embeddings via Ollama, cosine over the shipped joblib index."""
+
+    name = "dense"
+    # bge-m3 cosines; MIN_SIMILARITY (default 0.42) was tuned against these.
+    min_similarity = None  # use settings.min_similarity
+    precision_at_1 = 0.885
+
+    def search_many(self, queries: list[str], top_k: int) -> list[list[tuple[Chunk, float]]]:
+        from .llm import embed_texts
+
+        index = get_index()
+        vectors = embed_texts(queries)
+        return [index.search(vector, top_k) for vector in vectors]
+
+
+_engine = None
+
+
+def get_engine():
+    """Resolve the configured engine, falling back to lexical if dense is unavailable."""
+    global _engine
+    if _engine is not None:
+        return _engine
+
+    choice = (settings.retrieval_engine or "auto").lower()
+    if choice in {"lexical", "tfidf"}:
+        _engine = LexicalEngine()
+        return _engine
+
+    if choice == "dense":
+        _engine = DenseEngine()
+        return _engine
+
+    # auto: prefer dense, degrade to lexical if Ollama or the big index is missing.
+    from .llm import embeddings_ready
+
+    try:
+        if embeddings_ready():
+            _engine = DenseEngine()
+            return _engine
+    except Exception:  # noqa: BLE001 - any failure means "dense is not available"
+        pass
+    try:
+        _engine = LexicalEngine()
+    except FileNotFoundError:
+        _engine = DenseEngine()  # nothing better available; surface the real error
+    return _engine

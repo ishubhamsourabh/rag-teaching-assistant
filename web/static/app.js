@@ -8,6 +8,8 @@ const els = {
   list: document.getElementById('video-list'),
   filter: document.getElementById('video-filter'),
   player: document.getElementById('player'),
+  embed: document.getElementById('embed'),
+  shell: document.querySelector('.player-shell'),
   empty: document.getElementById('player-empty'),
   nowTitle: document.getElementById('now-title'),
   nowSub: document.getElementById('now-sub'),
@@ -109,13 +111,29 @@ function playVideo(video, startSeconds, citation) {
     ? `Cited segment ${citation.start_hms}–${citation.end_hms}`
     : 'Jump to any moment with the timeline.';
 
-  const src = `/video/${video}.mp4`;
-  if (els.player.getAttribute('src') !== src) {
-    els.player.setAttribute('src', src);
-  }
   els.empty.classList.add('hidden');
   els.nowTime.hidden = false;
 
+  // The server resolves a local file OR a YouTube embed for this lecture, so the
+  // client never has to guess whether video files exist in this deployment.
+  const source = (citation && citation.source)
+    || (meta && meta.source_mode === 'youtube' ? { mode: 'youtube' } : null)
+    || { mode: 'local' };
+
+  if (source.mode === 'youtube') {
+    showEmbed(video, startSeconds || 0, source.embed_url);
+  } else {
+    showLocal(video, startSeconds || 0, source.src);
+  }
+}
+
+function showLocal(video, startSeconds, srcUrl) {
+  els.shell.classList.remove('mode-embed');
+  els.embed.removeAttribute('src');
+  const src = srcUrl || `/video/${video}.mp4`;
+  if (els.player.getAttribute('src') !== src) {
+    els.player.setAttribute('src', src);
+  }
   const seek = () => {
     try {
       els.player.currentTime = Math.max(0, startSeconds || 0);
@@ -126,16 +144,39 @@ function playVideo(video, startSeconds, citation) {
   else els.player.addEventListener('loadedmetadata', seek, { once: true });
 
   els.player.onerror = () => {
-    els.nowSub.textContent =
-      'This machine does not have the lecture video files — timestamps still apply.';
+    // Fall back to the YouTube embed rather than showing a broken player.
+    fetch(`/api/source/${video}?start=${Math.floor(startSeconds || 0)}`)
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.mode === 'youtube' && res.embed_url) showEmbed(video, startSeconds, res.embed_url);
+        else els.nowSub.textContent = 'No playable source for this lecture.';
+      })
+      .catch(() => { els.nowSub.textContent = 'No playable source for this lecture.'; });
   };
+  els.nowSub.textContent = 'Playing local file · ' + (els.nowSub.textContent || '');
+}
+
+function showEmbed(video, startSeconds, embedUrl) {
+  els.shell.classList.add('mode-embed');
+  els.player.pause();
+  els.player.removeAttribute('src');
+  els.player.load();
+  const start = Math.floor(startSeconds || 0);
+  const url = embedUrl || `https://www.youtube-nocookie.com/embed/${video}?start=${start}`;
+  // Reassign even if unchanged so the iframe reloads and honours the new ?start=.
+  els.embed.src = 'about:blank';
+  requestAnimationFrame(() => { els.embed.src = url; });
+  els.nowTime.textContent = formatClock(start);
+}
+
+function formatClock(t) {
+  const m = Math.floor(t / 60);
+  const s = String(Math.floor(t % 60)).padStart(2, '0');
+  return `${m}:${s}`;
 }
 
 els.player.addEventListener('timeupdate', () => {
-  const t = Math.floor(els.player.currentTime || 0);
-  const m = Math.floor(t / 60);
-  const s = String(t % 60).padStart(2, '0');
-  els.nowTime.textContent = `${m}:${s}`;
+  els.nowTime.textContent = formatClock(els.player.currentTime || 0);
 });
 
 /* ---------------- chat ---------------- */
