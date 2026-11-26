@@ -20,7 +20,7 @@ from __future__ import annotations
 import numpy as np
 
 from .config import settings
-from .index import Chunk, get_index
+from .index import Chunk, get_index, load_chunks_from_corpus
 
 
 class LexicalEngine:
@@ -39,7 +39,7 @@ class LexicalEngine:
         from .tfidf import NumpyTfidf
 
         self._model = NumpyTfidf(settings.root / "data" / "index")
-        self._chunks: list[Chunk] = get_index()._chunks
+        self._chunks: list[Chunk] = load_chunks_from_corpus()
         if len(self._chunks) != self._model.rows:
             raise ValueError(
                 f"lexical index has {self._model.rows} rows but the corpus has "
@@ -53,6 +53,9 @@ class LexicalEngine:
             order = np.argsort(-scores)[:top_k]
             out.append([(self._chunks[i], float(scores[i])) for i in order])
         return out
+
+    def chunks(self) -> list[Chunk]:
+        return self._chunks
 
 
 class DenseEngine:
@@ -69,6 +72,9 @@ class DenseEngine:
         index = get_index()
         vectors = embed_texts(queries)
         return [index.search(vector, top_k) for vector in vectors]
+
+    def chunks(self) -> list[Chunk]:
+        return get_index()._chunks
 
 
 _engine = None
@@ -100,6 +106,24 @@ def get_engine():
         pass
     try:
         _engine = LexicalEngine()
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError, OSError):
         _engine = DenseEngine()  # nothing better available; surface the real error
     return _engine
+
+
+def engine_report() -> dict:
+    """What /health exposes so a deployment is never mistaken for the benchmark."""
+    engine = get_engine()
+    return {
+        "retrieval_engine": engine.name,
+        "retrieval_precision_at_1": engine.precision_at_1,
+    }
+
+
+def list_chunks() -> list[Chunk]:
+    """The window list behind whichever engine is active.
+
+    Dense reads the joblib index; lexical reads corpus.json. Exposing this keeps the web
+    layer from importing pandas/joblib just to count lectures.
+    """
+    return get_engine().chunks()

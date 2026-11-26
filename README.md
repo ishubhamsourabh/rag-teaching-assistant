@@ -83,6 +83,61 @@ app. You do **not** need Whisper, PyTorch, or the source videos.
 | `RELEVANCE_GATE` | `1` | set `0` to disable scope checking and query rewriting (falls back to single-query dense retrieval) |
 | `HOST` / `PORT` | `127.0.0.1` / `5000` | bind address |
 
+## Video playback
+
+The player has two modes, resolved per lecture by `src/sources.py`:
+
+| mode | when | what happens |
+|---|---|---|
+| **local** | an mp4 exists in `data/videos/` | Flask streams it (HTTP Range supported, so seeking works) |
+| **youtube** | no local file | the original lecture is embedded from `youtube-nocookie.com`, cued to the cited second |
+
+```bash
+python scripts/fetch_videos.py --limit 3   # 3 lectures, ~120 MB, enough for a demo
+python scripts/fetch_videos.py             # all 18, ~450 MB
+```
+
+The lecture videos are CodeWithHarry's copyrighted YouTube content, so they are **not in
+this repo** — `.gitignore` excludes `data/videos/` and the script fetches them instead.
+The YouTube route needs nothing downloaded, so a fresh clone can play all 18 lectures
+immediately; the local route is for offline demos and smoother seeking.
+
+`YOUTUBE_IDS` in `src/sources.py` maps lecture → video id in the
+[Sigma Web Development playlist](https://www.youtube.com/playlist?list=PLu0W_9lII9agq5TrH9XLIKQvv0iaF2X3w).
+Durations were checked against the transcript index — lecture 1 matches to 0.03 s, and the
+one that differs (lecture 2, +12 s) only has un-transcribed outro music at the end, so every
+cited timestamp still lands correctly.
+
+## Deploying to Vercel
+
+The deployed demo runs the same pipeline with a different retrieval engine, because a
+serverless function cannot run a 1.2 GB embedding model (and scipy+pandas+sklearn are
+198 MB against a ~250 MB limit).
+
+```bash
+vercel link --yes --project rag-teaching-assistant
+printf '%s' "$YOUR_KEY" | vercel env add LLM_API_KEY production   # never put it in a file
+vercel deploy --prod --yes
+```
+
+| engine | how | precision@1 | recall@4 | needs |
+|---|---|---|---|---|
+| `dense` | bge-m3 via Ollama | **88.5%** | 92.3% | a real host with Ollama |
+| `lexical` | numpy TF-IDF, 0.43 MB artifact | 80.8% | 92.3% | nothing |
+
+`RETRIEVAL_ENGINE` picks one; the Vercel deployment sets `lexical`. **The deployed demo is a
+7.7-point precision loss versus the benchmarked system** — `/health` reports which engine is
+live and its precision@1, so the two are never confused.
+
+`src/tfidf.py` is a pure-numpy TF-IDF implementation for this reason; sklearn alone would
+not fit. `scripts/build_serverless_index.py` exports the sparse index and asserts score
+parity with sklearn to 1e-5. On Vercel the app also detects `VERCEL` and caps the request
+budget (25 s) and answer length (450 tokens) so a slow generation returns a shorter answer
+instead of being killed with `FUNCTION_INVOCATION_FAILED`.
+
+`.vercelignore` keeps `.env` out of the upload — without it, a local `.env` is packaged
+into the function and any `/health`-style endpoint can leak it.
+
 ## API
 
 | Method | Path | Purpose |

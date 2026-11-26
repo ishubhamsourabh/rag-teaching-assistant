@@ -10,8 +10,8 @@ from flask import Flask, jsonify, render_template, request, send_from_directory 
 from flask_cors import CORS  # noqa: E402
 
 from src.config import settings  # noqa: E402
-from src.engines import get_engine  # noqa: E402
-from src.index import get_index  # noqa: E402
+from src.engines import engine_report, get_engine, list_chunks  # noqa: E402
+from src.index import group_videos  # noqa: E402
 from src.llm import ServiceError, embeddings_ready  # noqa: E402
 from src.pipeline import answer_question  # noqa: E402
 from src.sources import source_for  # noqa: E402
@@ -28,9 +28,10 @@ def create_app() -> Flask:
     app.config["JSON_SORT_KEYS"] = False
     CORS(app)
 
-    # Fail loudly at boot rather than on the first request.
-    get_index()
-    app.logger.info("index ready: %d chunks", get_index().size)
+    # Fail loudly at boot rather than on the first request. The engine decides which
+    # corpus backs the app: dense uses the joblib index, lexical uses corpus.json.
+    engine = get_engine()
+    app.logger.info("retrieval engine ready: %s (%d chunks)", engine.name, len(list_chunks()))
 
     @app.get("/")
     def home():
@@ -65,8 +66,8 @@ def create_app() -> Flask:
 
     @app.get("/api/videos")
     def videos():
-        idx = get_index()
-        return jsonify({"videos": idx.videos(), "chunks": idx.size})
+        chunks = list_chunks()
+        return jsonify({"videos": group_videos(chunks), "chunks": len(chunks)})
 
     @app.get("/api/source/<int:video>")
     def source(video: int):
@@ -79,17 +80,19 @@ def create_app() -> Flask:
 
     @app.get("/health")
     def health():
-        idx = get_index()
+        chunks = list_chunks()
+        stats = engine_report()
         return jsonify(
             {
                 "status": "ok",
-                "index_chunks": idx.size,
-                "index_loaded_at": idx.loaded_at,
+                "index_chunks": len(chunks),
+                "retrieval_engine": stats["retrieval_engine"],
+                "retrieval_precision_at_1": stats["retrieval_precision_at_1"],
                 "embeddings_model": settings.embed_model,
                 "embeddings_ready": embeddings_ready(),
-                "retrieval_engine": get_engine().name,
                 "llm_model": settings.llm_model,
                 "llm_configured": bool(settings.llm_api_key),
+                "serverless": settings.serverless,
             }
         )
 

@@ -9,12 +9,12 @@ Differences from the original one-file script:
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-import joblib
 import numpy as np
 
 from .config import settings
@@ -76,6 +76,11 @@ class VectorIndex:
 
     # -- lifecycle ------------------------------------------------------- #
     def load(self) -> None:
+        # Imported here, not at module scope: joblib is only needed by the dense engine,
+        # and a module-level import makes the whole app unimportable on a host that
+        # does not ship it (the serverless deployment, which uses the lexical engine).
+        import joblib
+
         raw = joblib.load(self.path)
         matrix = np.vstack([np.asarray(v, dtype=np.float32) for v in raw["embedding"].values])
         norms = np.linalg.norm(matrix, axis=1, keepdims=True)
@@ -189,3 +194,53 @@ def get_index() -> VectorIndex:
                 idx.load()
                 _index = idx
     return _index
+
+
+def group_videos(chunks: list[Chunk]) -> list[dict]:
+    """Per-lecture summary for the sidebar, from any chunk list (dense or lexical)."""
+    by_video: dict[int, list[Chunk]] = {}
+    for chunk in chunks:
+        by_video.setdefault(chunk.video, []).append(chunk)
+    out = []
+    for video, group in sorted(by_video.items()):
+        group.sort(key=lambda c: c.start)
+        source = source_for(video)
+        out.append(
+            {
+                "video": video,
+                "title": group[0].title,
+                "chunks": len(group),
+                "duration": hms(group[-1].end),
+                "duration_s": int(group[-1].end),
+                "video_url": source.get("src") or source.get("embed_url") or "",
+                "source_mode": source["mode"],
+            }
+        )
+    return out
+
+
+def load_chunks_from_corpus(path: Path | None = None) -> list[Chunk]:
+    """Build the chunk list from the serverless corpus.json — no joblib, no embeddings.
+
+    The lexical engine only needs window metadata and text, which ships as JSON. Using
+    this instead of get_index() is what lets the app boot on a host with no joblib.
+    """
+    corpus = path or (settings.root / "data" / "index" / "corpus.json")
+    records = json.loads(Path(corpus).read_text(encoding="utf-8"))
+    chunks = [
+        Chunk(
+            chunk_id=i,
+            video=int(r["video"]),
+            title=clean_title(r["title"]),
+            start=float(r["start"]),
+            end=float(r["end"]),
+            text=" ".join(str(r["text"]).split()),
+        )
+        for i, r in enumerate(records)
+    ]
+    by_video: dict[int, list[Chunk]] = {}
+    for chunk in chunks:
+        by_video.setdefault(chunk.video, []).append(chunk)
+    for group in by_video.values():
+        group.sort(key=lambda c: c.start)
+    return chunks
