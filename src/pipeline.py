@@ -6,7 +6,7 @@ import time
 from . import rag, verify
 from .config import settings
 from .engines import get_engine
-from .index import Chunk, get_index
+from .index import Chunk
 from .llm import ServiceError
 from .router import route
 
@@ -57,7 +57,7 @@ def answer_question(question: str, history: list[dict] | None = None) -> dict:
     if not question:
         raise ValueError("question must be a non-empty string")
 
-    index = get_index()
+    engine = get_engine()
     timings: dict[str, int] = {}
 
     def reject(reason: str, top_score: float = 0.0) -> dict:
@@ -110,7 +110,9 @@ def answer_question(question: str, history: list[dict] | None = None) -> dict:
         return reject("no_match", top_score)
 
     # 3. Rebuild contiguous windows so the model sees explanations, not clauses.
-    context_chunks = index.expand(relevant)
+    # The engine owns expansion too: it knows its own chunk list, and touching
+    # get_index() here would reintroduce the joblib dependency on serverless.
+    context_chunks: list[Chunk] = engine.expand(relevant)
     context_text = rag.build_context(context_chunks)
 
     t3 = time.perf_counter()

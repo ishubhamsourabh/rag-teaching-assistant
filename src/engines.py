@@ -23,6 +23,34 @@ from .config import settings
 from .index import Chunk, get_index, load_chunks_from_corpus
 
 
+def expand_windows(hits: list[tuple[Chunk, float]], chunks: list[Chunk],
+                   window: float | None = None) -> list[Chunk]:
+    """Return contiguous time windows around each hit, from any chunk list.
+
+    Engine-agnostic: dense and lexical windows are the same 30-second passages, so the
+    expansion rule only needs the chunks, not the retrieval machinery.
+
+    The shipped transcripts are one Whisper segment per clause (median 1.6 s). Feeding
+    three of those to the LLM is why a naive design answers "the excerpt does not explain
+    how" — it is literally looking at half a sentence.
+    """
+    radius = settings.context_window_s if window is None else window
+    if radius <= 0:
+        return [c for c, _ in hits]
+
+    by_video: dict[int, list[Chunk]] = {}
+    for chunk in chunks:
+        by_video.setdefault(chunk.video, []).append(chunk)
+
+    picked: dict[int, Chunk] = {}
+    for chunk, _ in hits:
+        for other in by_video.get(chunk.video, []):
+            # interval overlap with the padded hit window
+            if other.end >= chunk.start - radius and other.start <= chunk.end + radius:
+                picked[other.chunk_id] = other
+    return sorted(picked.values(), key=lambda c: (c.video, c.start))
+
+
 class LexicalEngine:
     """TF-IDF cosine over the same window texts. Pure sklearn, no network."""
 
@@ -57,6 +85,9 @@ class LexicalEngine:
     def chunks(self) -> list[Chunk]:
         return self._chunks
 
+    def expand(self, hits: list[tuple[Chunk, float]], window: float | None = None) -> list[Chunk]:
+        return expand_windows(hits, self._chunks, window)
+
 
 class DenseEngine:
     """bge-m3 embeddings via Ollama, cosine over the shipped joblib index."""
@@ -75,6 +106,9 @@ class DenseEngine:
 
     def chunks(self) -> list[Chunk]:
         return get_index()._chunks
+
+    def expand(self, hits: list[tuple[Chunk, float]], window: float | None = None) -> list[Chunk]:
+        return expand_windows(hits, self.chunks(), window)
 
 
 _engine = None
